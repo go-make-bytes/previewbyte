@@ -152,6 +152,11 @@ func (r *router) writeManifest(ctx *azugo.Context, id string, content []byte, pa
 
 			return
 		}
+		if errors.Is(err, render.ErrBusy) {
+			r.busy(ctx, err)
+
+			return
+		}
 		if reason, ok := renderableReason(err); ok {
 			ctx.JSON(NotRenderable{DocumentID: id, Reason: reason, Mime: sniff})
 
@@ -259,6 +264,11 @@ func (r *router) writePage(ctx *azugo.Context, content []byte, sniff string, n i
 
 			return
 		}
+		if errors.Is(err, render.ErrBusy) {
+			r.busy(ctx, err)
+
+			return
+		}
 		if reason, ok := renderableReason(err); ok {
 			r.unsupported(ctx, reason)
 
@@ -334,6 +344,11 @@ func (r *router) writeText(ctx *azugo.Context, id string, content []byte, sniff 
 	if err != nil {
 		if errors.Is(err, render.ErrUpstreamUnavailable) {
 			r.upstreamUnavailable(ctx, err)
+
+			return
+		}
+		if errors.Is(err, render.ErrBusy) {
+			r.busy(ctx, err)
 
 			return
 		}
@@ -477,6 +492,8 @@ func renderableReason(err error) (string, bool) {
 		return "too_many_pages", true
 	case errors.Is(err, render.ErrTooLarge):
 		return "too_large", true
+	case errors.Is(err, render.ErrRenderTimeout):
+		return "render_timeout", true
 	default:
 		return "", false
 	}
@@ -527,6 +544,15 @@ func (r *router) upstreamUnavailable(ctx *azugo.Context, err error) {
 	ctx.Log().Warn("preview render backend unavailable", zap.Error(err))
 	ctx.Error(pkerrors.NewProblem("err:preview:upstreamUnavailable",
 		pkerrors.WithStatus(fasthttp.StatusBadGateway)))
+}
+
+// busy reports that every render slot stayed taken for the whole wait — a 503,
+// "try again": it says nothing about the document, unlike a typed not-renderable
+// result such as a render that ran past the timeout.
+func (r *router) busy(ctx *azugo.Context, err error) {
+	ctx.Log().Warn("preview render capacity exhausted", zap.Error(err))
+	ctx.Error(pkerrors.NewProblem("err:preview:busy",
+		pkerrors.WithStatus(fasthttp.StatusServiceUnavailable)))
 }
 
 // unsupported reports a typed unsupported-input result on the image/text endpoints;

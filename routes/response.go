@@ -25,11 +25,33 @@ type PageRef struct {
 
 // NotRenderable is the typed result for a document that cannot be previewed (the
 // caller shows "download to review"); it is never an error the UI must guess at.
+//
+// The by-value render route has no document id, so the field is left out there.
 type NotRenderable struct {
-	DocumentID string `json:"documentId"`
+	DocumentID string `json:"documentId,omitempty"`
 	Renderable bool   `json:"renderable"` // always false
 	Reason     string `json:"reason"`
 	Mime       string `json:"mime"`
+}
+
+// RenderedPages is the answer of the by-value render route: the document's page
+// count and the pictures of the asked pages. A window that starts past the last
+// page has no pages (an empty list, never null).
+type RenderedPages struct {
+	Renderable bool           `json:"renderable"` // always true
+	PageCount  int            `json:"pageCount"`
+	From       int            `json:"from"`
+	Pages      []RenderedPage `json:"pages"`
+}
+
+// RenderedPage is one rendered page: its one-based number in the document, its
+// pixel size, the media type of its picture and the picture itself, base64.
+type RenderedPage struct {
+	Number int    `json:"number"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Mime   string `json:"mime"`
+	Data   string `json:"data"`
 }
 
 // TextLayer is the extracted plain-text layer, one entry per page, for screen

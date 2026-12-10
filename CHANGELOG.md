@@ -3,6 +3,54 @@
 Notable changes to this service, newest first, per release. This file is written for whoever
 runs the service or integrates against it.
 
+## v0.2.0
+
+A new route: **render by value**. A service that already holds a file's bytes can send them and get the page
+pictures back, without a document source and without the person's token. The by-reference routes, the
+configuration and the database do not change.
+
+### Added
+
+- **`POST /api/v1/renders`.** The request body is the file's bytes (`application/octet-stream`). It needs the same
+  `preview:read` scope as every `/api/v1` route (a denial emits the same `authz.denied` security event), but no
+  subject token, and it reads no document source, so it works with `DOCUMENT_BASE_URL` unset. Query values:
+  `from` (the first page, from 1, default 1), `count` (1 to 10, default 4), `format` (`png`, the default, or
+  `jpeg` at quality 85) and `maxWidth` (1 up to `RENDER_MAX_WIDTH`, default `RENDER_MAX_WIDTH`); any other value
+  answers `400` `err:preview:invalid`. It answers `200 {renderable: true, pageCount, from, pages: [{number, width,
+  height, mime, data}]}` with `data` the base64 picture and `number` the one-based page number; a `from` past the
+  last page answers `pages: []`. A file that cannot be rendered answers `200 {renderable: false, reason, mime}`
+  exactly as the preview manifest does (`unsupported_format`, `too_large`, `too_many_pages`), a file with no bytes
+  as `unsupported_format`.
+- **Only the asked pages are rendered.** The document is opened once and its page count is checked against
+  `RENDER_MAX_PAGES` as a whole, but only the pages in the window are rasterized.
+
+### Fixed
+
+These limits were claimed before but not all enforced; the new route makes them reachable with any caller's file.
+
+- **The render timeout now stops a render.** `RENDER_TIMEOUT` used to bound only the wait for a free engine
+  instance. A document that runs past it in the engine is now interrupted, its instance killed and the pool given a
+  fresh worker; the result is the typed not-renderable `render_timeout` (`415` with that reason on the page and text
+  routes). The wait for an instance that ends without one is `503` `err:preview:busy` (it was a bare `500`).
+- **A memory cap on the sandbox.** Each WebAssembly instance is limited to 1 GiB of linear memory, and it no longer
+  gets the host's filesystem mounted (the library's default); a document is handed over as bytes in memory.
+- **A pixel budget per page.** Only the width was bounded, so a page 595 points wide and 14,400 tall rendered at
+  about 1240 x 30,000 pixels. A rendered page is now at most 8,000,000 pixels and 16,384 on a side: a taller PDF page
+  is rendered at a lower resolution, an image is scaled down. The page sizes the manifest reports follow it. A very
+  tall, narrow image no longer fails the JPEG encoder with a `500`.
+- **Image decodes are bounded.** At most `RENDER_POOL_SIZE` images are decoded at once; one that cannot get a slot
+  within `RENDER_TIMEOUT` is `503` `err:preview:busy`.
+
+### Changed
+
+- **The request-body limit of this route is `INPUT_MAX_BYTES`** (default 64 MiB), where the framework's limit for
+  every other route stays at 4 MiB. A body above it answers `413` before any of it is parsed. Size the container's
+  memory for it: the body is held in memory while it renders.
+- The not-renderable result no longer carries an empty `documentId` where it has no document (the by-value route);
+  on the by-reference routes it is unchanged.
+- `Renderer` has a new method, `RenderPages`; a program that embeds the `render` package with its own renderer must
+  implement it.
+
 ## v0.1.3
 
 A security release. A token exchanged on a caller's behalf is no longer reused for a different token of the same

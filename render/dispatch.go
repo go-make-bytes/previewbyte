@@ -72,6 +72,16 @@ func (d *dispatchRenderer) RenderPage(ctx context.Context, in Input, page int) (
 	return r.RenderPage(ctx, in, page)
 }
 
+// RenderPages delegates to the backend for the input's sniffed MIME type.
+func (d *dispatchRenderer) RenderPages(ctx context.Context, in Input, first, count int, opt PageOptions) (*Pages, error) {
+	r, err := d.backend(in.Mime)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.RenderPages(ctx, in, first, count, opt)
+}
+
 // Text delegates to the backend for the input's sniffed MIME type.
 func (d *dispatchRenderer) Text(ctx context.Context, in Input) ([]string, error) {
 	r, err := d.backend(in.Mime)

@@ -69,7 +69,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func testRenderer(t *testing.T) Renderer {
+func testRenderer(t testing.TB) Renderer {
 	t.Helper()
 	sharedOnce.Do(func() {
 		shared, sharedErr = NewPDFium(Config{
