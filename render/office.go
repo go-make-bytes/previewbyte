@@ -145,6 +145,17 @@ func (r *officeRenderer) RenderPage(ctx context.Context, in Input, page int) (*I
 	return r.pdf.RenderPage(ctx, Input{Bytes: pdfBytes, Mime: "application/pdf"}, page)
 }
 
+// RenderPages converts once, then delegates the window's rasterization to the PDF
+// backend.
+func (r *officeRenderer) RenderPages(ctx context.Context, in Input, first, count int, opt PageOptions) (*Pages, error) {
+	pdfBytes, err := r.convert(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.pdf.RenderPages(ctx, Input{Bytes: pdfBytes, Mime: "application/pdf"}, first, count, opt)
+}
+
 // Text converts, then delegates text extraction to the PDF backend.
 func (r *officeRenderer) Text(ctx context.Context, in Input) ([]string, error) {
 	pdfBytes, err := r.convert(ctx, in)

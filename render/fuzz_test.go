@@ -101,6 +101,65 @@ func FuzzImageRenderPage(f *testing.F) {
 	})
 }
 
+// FuzzRenderByValue is the by-value render route's path end to end, without the
+// HTTP layer: arbitrary bytes are sniffed, checked against the allowlist and handed
+// to the dispatcher's multi-page render, with the window and the output options the
+// route takes from its query also fuzzed. It reuses the suite's one shared PDF pool
+// (starting a pool per target compiles the whole WebAssembly engine again). The
+// invariants: never panic, never return more pages than asked, never an image
+// without pixels.
+func FuzzRenderByValue(f *testing.F) {
+	cfg := Config{MaxDPI: 150, MaxWidth: 2048, ImageFormat: "png", MaxPages: 20, InputMaxBytes: 64 << 20}
+	pdf := testRenderer(f)
+	img := NewImage(cfg)
+	txt := NewText(cfg)
+	d := &dispatchRenderer{pdf: pdf, byMime: map[string]Renderer{
+		"application/pdf": pdf,
+		"image/png":       img,
+		"image/jpeg":      img,
+		"image/gif":       img,
+		"text/plain":      txt,
+	}}
+
+	f.Add(samplePDF(), uint8(0), uint8(4), false, uint16(1240))
+	f.Add(samplePNG(10, 10), uint8(0), uint8(1), true, uint16(5))
+	f.Add(sampleJPEG(10, 10), uint8(1), uint8(10), false, uint16(2048))
+	f.Add(sampleGIF(10, 10), uint8(0), uint8(2), true, uint16(1))
+	f.Add(fakePNGHeader(60000, 60000), uint8(0), uint8(1), false, uint16(2048)) // declared-dimension bomb
+	f.Add([]byte("hello previewbyte\nsecond line"), uint8(0), uint8(3), true, uint16(300))
+	f.Add([]byte("%PDF-1.4\n"), uint8(0), uint8(1), false, uint16(2048))
+	f.Add([]byte(""), uint8(0), uint8(1), false, uint16(2048))
+
+	f.Fuzz(func(t *testing.T, data []byte, from, count uint8, asJPEG bool, maxWidth uint16) {
+		if len(data) > fuzzMaxBytes {
+			t.Skip()
+		}
+		mime := Sniff(data)
+		if !map[string]bool{"application/pdf": true, "image/png": true, "image/jpeg": true, "image/gif": true, "text/plain": true}[mime] {
+			return
+		}
+
+		format := FormatPNG
+		if asJPEG {
+			format = FormatJPEG
+		}
+		n := int(count%10) + 1
+		pages, err := d.RenderPages(context.Background(), Input{Bytes: data, Mime: mime}, int(from), n,
+			PageOptions{MaxWidth: int(maxWidth%2048) + 1, Format: format})
+		if err != nil {
+			return
+		}
+		if len(pages.Images) > n {
+			t.Fatalf("asked %d pages, got %d", n, len(pages.Images))
+		}
+		for _, im := range pages.Images {
+			if im.Width <= 0 || im.Height <= 0 || len(im.Bytes) == 0 {
+				t.Fatalf("empty image: %dx%d, %d bytes", im.Width, im.Height, len(im.Bytes))
+			}
+		}
+	})
+}
+
 // FuzzTextPaginate covers the plain-text/Markdown backend: arbitrary — including
 // non-UTF-8 — bytes through normalization, word-wrap, and pagination. MaxPages is
 // capped small so a pathological huge input fails fast on ErrTooManyPages rather

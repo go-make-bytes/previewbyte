@@ -34,6 +34,14 @@ var (
 	// (the Office document converter) that could not be reached — distinct from
 	// the input being unrenderable: this is "try again," not "download to review."
 	ErrUpstreamUnavailable = errors.New("upstream_unavailable")
+	// ErrRenderTimeout means a render ran past the configured timeout and was
+	// stopped: the document is too heavy to preview here, so it is a not-renderable
+	// outcome ("download to review"), not a failure to retry.
+	ErrRenderTimeout = errors.New("render_timeout")
+	// ErrBusy means every render slot was taken for the whole wait: the service is
+	// saturated. Unlike ErrRenderTimeout it says nothing about the document, so the
+	// caller should try again later.
+	ErrBusy = errors.New("busy")
 )
 
 // Config bounds every render. Zero values are rejected by the service config.
@@ -101,6 +109,12 @@ type Renderer interface {
 	Inspect(ctx context.Context, in Input) (*Document, error)
 	// RenderPage rasterizes one zero-based page to an inert image.
 	RenderPage(ctx context.Context, in Input, page int) (*Image, error)
+	// RenderPages opens the document once and rasterizes only the window of count
+	// pages that starts at the zero-based page first, as the asked image format and
+	// bounded by the asked width. The page-count cap is checked on the whole
+	// document. A window that starts past the last page is not an error: it returns
+	// the page count and no images.
+	RenderPages(ctx context.Context, in Input, first, count int, opt PageOptions) (*Pages, error)
 	// Text extracts the plain-text layer, one entry per page.
 	Text(ctx context.Context, in Input) ([]string, error)
 	// Ready reports the engine is live and can render (readiness probe).

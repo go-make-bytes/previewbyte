@@ -67,6 +67,21 @@ type fakeRenderer struct {
 	inspectErr error
 	pageErr    error
 	textErr    error
+
+	// The by-value render: what it answers, and what it was last asked.
+	pages      *render.Pages
+	pagesErr   error
+	pagesCalls int
+	lastFirst  int
+	lastCount  int
+	lastOpt    render.PageOptions
+}
+
+func (f *fakeRenderer) RenderPages(_ context.Context, _ render.Input, first, count int, opt render.PageOptions) (*render.Pages, error) {
+	f.pagesCalls++
+	f.lastFirst, f.lastCount, f.lastOpt = first, count, opt
+
+	return f.pages, f.pagesErr
 }
 
 func (f *fakeRenderer) Inspect(context.Context, render.Input) (*render.Document, error) {

@@ -1,6 +1,8 @@
 // Package routes registers the preview/render service HTTP API. The inbound API is
 // DPoP-gated and scope-checked; every document read is owner-filtered end-to-end by
-// going out on behalf of the user. All outputs are inert — images, text, and JSON.
+// going out on behalf of the user; the one route that takes the file's bytes from
+// the caller instead (render by value) reads no document source at all. All
+// outputs are inert — images, text, and JSON.
 package routes
 
 import (
@@ -47,6 +49,11 @@ func Init(a *previewbyte.App) error {
 	v1.Get("/previews/{documentId}/data-objects/{name}", r.previewInnerManifest)
 	v1.Get("/previews/{documentId}/data-objects/{name}/pages/{n}", r.previewInnerPage)
 	v1.Get("/previews/{documentId}/data-objects/{name}/text", r.previewInnerText)
+
+	// Render by value: the caller sends the file's bytes and gets the page pictures.
+	// It sits behind the same scope gate; it needs no subject token and reads no
+	// document source.
+	v1.Post("/renders", r.renderPages)
 
 	return nil
 }

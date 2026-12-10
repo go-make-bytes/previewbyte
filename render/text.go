@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"strings"
 
+	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/opentype"
@@ -208,6 +209,16 @@ func (r *textRenderer) pageHeight(lines int) int {
 // draw rasterizes one page of already-wrapped text (joined by "\n") onto a white
 // canvas.
 func (r *textRenderer) draw(pageText string) *Image {
+	img := r.drawRGBA(pageText)
+
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img) // RGBA -> PNG never fails
+
+	return &Image{Bytes: buf.Bytes(), ContentType: "image/png", Width: r.pageWidth, Height: img.Bounds().Dy()}
+}
+
+// drawRGBA is draw's canvas, before any encoding.
+func (r *textRenderer) drawRGBA(pageText string) *image.RGBA {
 	lines := strings.Split(pageText, "\n")
 	h := r.pageHeight(len(lines))
 	img := image.NewRGBA(image.Rect(0, 0, r.pageWidth, h))
@@ -221,10 +232,7 @@ func (r *textRenderer) draw(pageText string) *Image {
 		y += r.lineHeight
 	}
 
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img) // RGBA -> PNG never fails
-
-	return &Image{Bytes: buf.Bytes(), ContentType: "image/png", Width: r.pageWidth, Height: h}
+	return img
 }
 
 // Inspect paginates the text and reports one rendered page per chunk.
@@ -253,6 +261,39 @@ func (r *textRenderer) RenderPage(_ context.Context, in Input, page int) (*Image
 	}
 
 	return r.draw(pages[page]), nil
+}
+
+// RenderPages rasterizes only the asked window of wrapped-text pages. The text is
+// paginated once, over the whole input, so the page-count cap holds for the whole
+// document.
+func (r *textRenderer) RenderPages(_ context.Context, in Input, first, count int, opt PageOptions) (*Pages, error) {
+	pages, err := r.paginate(string(in.Bytes))
+	if err != nil {
+		return nil, err
+	}
+
+	out := &Pages{PageCount: len(pages), First: first}
+	maxWidth := opt.width(r.pageWidth)
+	for i := first; i < min(first+count, len(pages)); i++ {
+		canvas := r.drawRGBA(pages[i])
+
+		var page image.Image = canvas
+		if w := canvas.Bounds().Dx(); w > maxWidth {
+			h := maxInt(int(float64(canvas.Bounds().Dy())*float64(maxWidth)/float64(w)+0.5), 1)
+			dst := image.NewRGBA(image.Rect(0, 0, maxWidth, h))
+			xdraw.CatmullRom.Scale(dst, dst.Bounds(), canvas, canvas.Bounds(), xdraw.Over, nil)
+			page = dst
+		}
+
+		data, mime, err := encodeImage(page, opt.Format)
+		if err != nil {
+			return nil, err
+		}
+		b := page.Bounds()
+		out.Images = append(out.Images, Image{Bytes: data, ContentType: mime, Width: b.Dx(), Height: b.Dy()})
+	}
+
+	return out, nil
 }
 
 // Text returns the same wrapped per-page lines used to rasterize each page, so the
