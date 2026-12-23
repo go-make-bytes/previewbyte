@@ -28,6 +28,7 @@ import (
 
 	"github.com/go-make-bytes/previewbyte/clients"
 	"github.com/go-make-bytes/previewbyte/render"
+	"github.com/go-make-bytes/previewbyte/sheet"
 )
 
 // App is the preview/render application container.
@@ -53,6 +54,9 @@ type App struct {
 	// renderer turns document bytes into an inert preview inside the isolated
 	// WebAssembly runtime. Always present after init.
 	renderer render.Renderer
+
+	// sheets reads workbooks sent by value. Always present after init.
+	sheets *sheet.Reader
 
 	// secEvents emits NIS2-audit security events for previewbyte's own inbound
 	// boundary (e.g. a scope denial) — the platform-standard LogSink, ships via the
@@ -111,6 +115,13 @@ func (a *App) init(startRenderer bool) error {
 	// service carries; LogSink needs nothing beyond the request logger already
 	// installed by platform.Setup above, so this adds no new infrastructure).
 	a.secEvents = secevents.NewEmitter(secevents.NewLogSink())
+
+	// The workbook reader: pure Go, no engine to start.
+	sheets := cfg.SheetConfig()
+	sheets.OnStuck = func() {
+		a.Log().Error("a workbook reading is running long past its time; not ready until it returns")
+	}
+	a.sheets = sheet.NewReader(sheets)
 
 	// Outbound DPoP service client — reads the source on behalf of the user.
 	if cfg.OutboundEnabled() {
@@ -172,6 +183,12 @@ func (a *App) Documents() *clients.Documents { return a.documents }
 
 // Renderer returns the preview renderer.
 func (a *App) Renderer() render.Renderer { return a.renderer }
+
+// Sheets returns the workbook reader.
+func (a *App) Sheets() *sheet.Reader { return a.sheets }
+
+// SetSheets injects the workbook reader (test use only).
+func (a *App) SetSheets(r *sheet.Reader) { a.sheets = r }
 
 // SecEvents returns the NIS2-audit security-event emitter.
 func (a *App) SecEvents() *secevents.Emitter { return a.secEvents }

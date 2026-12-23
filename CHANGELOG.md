@@ -5,6 +5,11 @@ runs the service or integrates against it.
 
 ## v0.3.0
 
+### Added
+
+- **`POST /api/v1/sheets`: read a workbook as text.** The request body is the bytes of an `.xlsx` or `.xlsm` file (up to `INPUT_MAX_BYTES`); it needs `preview:read`, no subject token and no document source. It answers the sheets (number, name, hidden, rows, columns) and a window of rows of one sheet, each cell with its text as shown (numbers rounded in decimal, half away from zero), its stored value when that differs, and its formula. What a person does not see is marked: `hidden` on a row, `hiddenColumns` on the answer, `hidden` on a value under a merged range or one its format shows nothing of; a formula with no stored result has `noResult`. Query: `sheet` (default 1), `from` (default 1), `count` (1 to 500, default 200), `maxBytes` (4096 to 1048576, default 262144); `next` says which row to ask from next. A file it cannot read answers `200 {readable: false, reason, mime}` with `unsupported_format`, `encrypted`, `corrupt` or `too_large`; too many readings at once is `503` `err:preview:busy`. Nothing is calculated, fetched or run.
+- **Settings** `SHEET_MAX_UNPACKED_BYTES` (default 128 MiB), `SHEET_POOL_SIZE` (default 1), `SHEET_WAIT` (default 3s) and `SHEET_TIMEOUT` (default 8s), checked at start. `/readyz` also answers `503` while a workbook reading runs more than 30 seconds past its time. No change is needed to start the service; with the defaults, allow up to about 350 MiB of memory for a reading on top of what the service uses at rest.
+
 ### Changed
 
 - **go-authbyte v0.50.0** (was v0.46.0): the proof check honours `X-Forwarded-Proto` and `X-Forwarded-Host` only from a proxy the service trusts (`REVERSE_PROXY_TRUSTED_IPS`, judged on the connection's own peer). A deployment behind a TLS-ending proxy must list that proxy there, or bound calls are refused with `invalid_dpop_proof`. golang.org/x/net v0.64.0 and golang.org/x/crypto v0.60.0. Built with Go 1.27.5.

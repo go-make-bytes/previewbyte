@@ -55,6 +55,9 @@ func Init(a *previewbyte.App) error {
 	// document source.
 	v1.Post("/renders", r.renderPages)
 
+	// A workbook by value: its sheets and rows as text, under the same gate.
+	v1.Post("/sheets", r.readSheet)
+
 	return nil
 }
 
