@@ -34,6 +34,13 @@ type NotRenderable struct {
 	Mime       string `json:"mime"`
 }
 
+// NotReadable is the typed result of the sheet route for a file it cannot read.
+type NotReadable struct {
+	Readable bool   `json:"readable"` // always false
+	Reason   string `json:"reason"`
+	Mime     string `json:"mime"`
+}
+
 // RenderedPages is the answer of the by-value render route: the document's page
 // count and the pictures of the asked pages. A window that starts past the last
 // page has no pages (an empty list, never null).

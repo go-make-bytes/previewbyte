@@ -13,6 +13,7 @@ import (
 	pkconfig "github.com/gmb-lib/go-platform-kit/config"
 
 	"github.com/go-make-bytes/previewbyte/render"
+	"github.com/go-make-bytes/previewbyte/sheet"
 )
 
 // Configuration is the preview/render service configuration: the platform base
@@ -57,6 +58,15 @@ type Configuration struct {
 	RenderPoolSize    int           `mapstructure:"render_pool_size" validate:"required,gt=0"`
 	InputMaxBytes     int64         `mapstructure:"input_max_bytes" validate:"required,gt=0"`
 	SupportedMime     string        `mapstructure:"supported_mime" validate:"required"`
+
+	// The bounds of reading a workbook as text: how much its archive may unpack to,
+	// and how many are read at once.
+	SheetMaxUnpackedBytes int64 `mapstructure:"sheet_max_unpacked_bytes" validate:"required,gt=0,lte=1073741824"`
+	SheetPoolSize         int   `mapstructure:"sheet_pool_size" validate:"required,gt=0,lte=16"`
+	// The wait for a reading slot and the time of one reading; together they are
+	// shorter than a caller waits.
+	SheetWait    time.Duration `mapstructure:"sheet_wait" validate:"required,gt=0"`
+	SheetTimeout time.Duration `mapstructure:"sheet_timeout" validate:"required,gt=0"`
 
 	// OfficeConverterURL is the base URL of the Office-document converter
 	// (Gotenberg). Empty means Office preview is off — the office backend is not
@@ -123,6 +133,16 @@ func (c *Configuration) Bind(_ string, v *viper.Viper) {
 	_ = v.BindEnv("input_max_bytes", "INPUT_MAX_BYTES")
 	_ = v.BindEnv("supported_mime", "SUPPORTED_MIME")
 
+	// Workbook reading.
+	v.SetDefault("sheet_max_unpacked_bytes", int64(128*1024*1024))
+	v.SetDefault("sheet_pool_size", 1)
+	_ = v.BindEnv("sheet_max_unpacked_bytes", "SHEET_MAX_UNPACKED_BYTES")
+	_ = v.BindEnv("sheet_pool_size", "SHEET_POOL_SIZE")
+	v.SetDefault("sheet_wait", 3*time.Second)
+	v.SetDefault("sheet_timeout", 8*time.Second)
+	_ = v.BindEnv("sheet_wait", "SHEET_WAIT")
+	_ = v.BindEnv("sheet_timeout", "SHEET_TIMEOUT")
+
 	// Office-document converter (Gotenberg). Empty URL = off; the timeout is its
 	// own knob because a real conversion (LibreOffice startup + layout + export)
 	// runs seconds, not the milliseconds a WASM page render takes.
@@ -183,6 +203,16 @@ func (c *Configuration) RenderConfig() render.Config {
 		SupportedMime:          mimes,
 		OfficeConverterURL:     c.OfficeConverterURL,
 		OfficeConverterTimeout: c.OfficeConverterTimeout,
+	}
+}
+
+// SheetConfig projects the bounds onto the workbook reader's config.
+func (c *Configuration) SheetConfig() sheet.Config {
+	return sheet.Config{
+		MaxUnpackedBytes: c.SheetMaxUnpackedBytes,
+		Slots:            c.SheetPoolSize,
+		Wait:             c.SheetWait,
+		Timeout:          c.SheetTimeout,
 	}
 }
 

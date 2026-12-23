@@ -13,13 +13,19 @@ func (r *router) healthz(ctx *azugo.Context) {
 	ctx.JSON(map[string]string{"status": "ok"})
 }
 
-// readyz is readiness: the render engine pool can hand out a live instance. It
-// returns a plain {status} body — never an error envelope — so an orchestrator
+// readyz is readiness: the render engine pool can hand out a live instance, and no
+// workbook reading is stuck. It returns a plain {status} body — never an error envelope — so an orchestrator
 // probe gets a uniform readiness signal, and skips the access line/span.
 func (r *router) readyz(ctx *azugo.Context) {
 	ctx.SkipRequestLog()
 	if err := r.Renderer().Ready(ctx); err != nil {
 		notReady(ctx, "render engine")
+
+		return
+	}
+	// A reading that does not return holds its slot and memory until a restart.
+	if r.Sheets().Stuck() {
+		notReady(ctx, "workbook reader")
 
 		return
 	}
