@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/go-make-bytes/previewbyte/sheet"
 )
 
 // Typed render outcomes the API maps onto safe results — never a raw engine or
@@ -155,7 +157,14 @@ var ooxmlMarkers = map[string]string{
 // checking for the marker entry each kind always has. Returns "" when the zip
 // isn't one of them (a plain .zip, an ASiC-E container, or anything else), so the
 // caller keeps the generic application/zip sniff.
+//
+// An archive with too many entries is not listed at all: opening it reads the
+// whole directory, so its entry headers are counted first, whatever its closing
+// record says about them.
 func sniffZip(b []byte) string {
+	if sheet.TooManyParts(b) {
+		return ""
+	}
 	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil {
 		return ""

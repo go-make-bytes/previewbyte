@@ -3,6 +3,22 @@
 Notable changes to this service, newest first, per release. This file is written for whoever
 runs the service or integrates against it.
 
+## v0.4.1
+
+### Fixed
+
+- **Telling an archive's type no longer lists an archive of any size.** A zip of very many tiny entries, up to
+  `INPUT_MAX_BYTES`, made the service build a list of all of them before answering. Above 10,000 entries (the bound the
+  workbook reading already has) the archive is not listed: it is `application/zip`, answered `unsupported_format`, or
+  `too_large` above the size cap. An Office document with more entries than that is no longer previewed. Nothing to do.
+
+### Changed
+
+- **go-authbyte v0.55.0** (was v0.54.0) and **go-platform-kit v1.16.1** (was v1.16.0): the API takes only a token typed as
+  an access token (`at+jwt`; authbyte types its own so since v0.3.0) and refuses any other with `401`. While the
+  authorization server's keys cannot be fetched, a request is answered `503`, no longer `401`. A client error with no
+  title of its own carries its status's name instead of "Internal server error".
+
 ## v0.4.0
 
 ### Fixed
