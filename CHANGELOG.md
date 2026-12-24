@@ -3,6 +3,22 @@
 Notable changes to this service, newest first, per release. This file is written for whoever
 runs the service or integrates against it.
 
+## v0.4.0
+
+### Fixed
+
+- An Office document's conversion request could read values of a later request after its own had been answered.
+
+### Changed
+
+- **Azugo v0.53.2** (was v0.50.2), with go-platform-kit v1.16.0 and go-authbyte v0.54.0. Behind a proxy, forwarded
+  values (`X-Forwarded-For`, `-Host`, `-Proto`) are taken from the nearest `REVERSE_PROXY_LIMIT` proxies only
+  (default 1): a deployment with more than one proxy in front must set it, and `0` now means none (it meant no limit).
+  A proxy listed by address in `REVERSE_PROXY_TRUSTED_IPS` stays trusted after the client's address is read.
+- **The trace span of an outgoing call is named by its method alone** (`GET`, was `HTTP GET`): a filter or dashboard
+  that names the old form needs the new one.
+- A request line that carries a fragment (`/path#part`) is refused with `400` before any handler runs.
+
 ## v0.3.0
 
 ### Added

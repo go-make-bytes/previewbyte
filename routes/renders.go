@@ -86,7 +86,7 @@ func (r *router) renderPages(ctx *azugo.Context) {
 		return
 	}
 
-	pages, err := r.Renderer().RenderPages(ctx, render.Input{Bytes: content, Mime: sniff},
+	pages, err := r.Renderer().RenderPages(ctx.Unpooled(), render.Input{Bytes: content, Mime: sniff},
 		q.from-1, q.count, render.PageOptions{MaxWidth: q.maxWidth, Format: q.format})
 	if err != nil {
 		if errors.Is(err, render.ErrUpstreamUnavailable) {

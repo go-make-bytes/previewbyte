@@ -145,7 +145,9 @@ func (r *router) writeManifest(ctx *azugo.Context, id string, content []byte, pa
 		return
 	}
 
-	doc, err := r.Renderer().Inspect(ctx, render.Input{Bytes: content, Mime: sniff})
+	// The office backend sends this context to an HTTP client, which may keep it after
+	// the handler returns; the same holds for the other renderer calls.
+	doc, err := r.Renderer().Inspect(ctx.Unpooled(), render.Input{Bytes: content, Mime: sniff})
 	if err != nil {
 		if errors.Is(err, render.ErrUpstreamUnavailable) {
 			r.upstreamUnavailable(ctx, err)
@@ -252,7 +254,7 @@ func (r *router) previewInnerPage(ctx *azugo.Context) {
 // writePage renders one page of already-fetched content to an inert image, mapping
 // the render outcomes onto the page endpoint's responses.
 func (r *router) writePage(ctx *azugo.Context, content []byte, sniff string, n int) {
-	img, err := r.Renderer().RenderPage(ctx, render.Input{Bytes: content, Mime: sniff}, n)
+	img, err := r.Renderer().RenderPage(ctx.Unpooled(), render.Input{Bytes: content, Mime: sniff}, n)
 	if err != nil {
 		if errors.Is(err, render.ErrPageOutOfRange) {
 			ctx.Error(corehttp.NotFoundError{Resource: "page"})
@@ -340,7 +342,7 @@ func (r *router) previewInnerText(ctx *azugo.Context) {
 // writeText extracts the plain-text layer of already-fetched content, one entry per
 // page; content with no extractable text yields 404 (no text layer).
 func (r *router) writeText(ctx *azugo.Context, id string, content []byte, sniff string) {
-	texts, err := r.Renderer().Text(ctx, render.Input{Bytes: content, Mime: sniff})
+	texts, err := r.Renderer().Text(ctx.Unpooled(), render.Input{Bytes: content, Mime: sniff})
 	if err != nil {
 		if errors.Is(err, render.ErrUpstreamUnavailable) {
 			r.upstreamUnavailable(ctx, err)
