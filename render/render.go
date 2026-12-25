@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/go-make-bytes/previewbyte/sheet"
 )
 
 // Typed render outcomes the API maps onto safe results — never a raw engine or
@@ -155,7 +157,14 @@ var ooxmlMarkers = map[string]string{
 // checking for the marker entry each kind always has. Returns "" when the zip
 // isn't one of them (a plain .zip, an ASiC-E container, or anything else), so the
 // caller keeps the generic application/zip sniff.
+//
+// An archive with too many entries is not listed at all: opening it reads the
+// whole directory, so its entry headers are counted first, whatever its closing
+// record says about them.
 func sniffZip(b []byte) string {
+	if sheet.TooManyParts(b) {
+		return ""
+	}
 	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil {
 		return ""
@@ -172,13 +181,18 @@ func sniffZip(b []byte) string {
 // Sniff detects the actual content type of the bytes (the declared MIME is never
 // trusted). It returns a bare media type without parameters. A ZIP container gets
 // one further look — at its directory listing only, never its decompressed
-// content — to tell an OOXML document apart from any other zip.
+// content — to tell an OOXML document apart from any other zip. A web page saved
+// as a single file is reported as multipart/related, never as plain text.
 func Sniff(b []byte) string {
 	ct := http.DetectContentType(b)
 	if i := strings.IndexByte(ct, ';'); i >= 0 {
 		ct = ct[:i]
 	}
 	ct = strings.ToLower(strings.TrimSpace(ct))
+
+	if ct == "text/plain" && isSavedWebPage(b) {
+		return mimeSavedWebPage
+	}
 
 	if ct == "application/zip" {
 		if specific := sniffZip(b); specific != "" {

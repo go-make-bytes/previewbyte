@@ -55,7 +55,7 @@ func innerTextRef(id, name string) string {
 // @failure 503 {empty} "Document source not configured"
 // @resource Preview
 // @route /api/v1/previews/{documentId} [get].
-func (r *router) previewManifest(ctx *azugo.Context) {
+func (r *router) previewManifest(ctx *azugo.Context, take clients.Take) {
 	id := ctx.Params.String("documentId")
 
 	docs, obo, ok := r.source(ctx)
@@ -76,7 +76,12 @@ func (r *router) previewManifest(ctx *azugo.Context) {
 		return
 	}
 
-	content, err := docs.Content(ctx, id, obo)
+	content, err := docs.Content(ctx.Unpooled(), id, obo, r.Config().RenderConfig().InputMaxBytes, take)
+	if errors.Is(err, clients.ErrTooLarge) {
+		ctx.JSON(NotRenderable{DocumentID: id, Reason: "too_large", Mime: meta.Mime})
+
+		return
+	}
 	if err != nil {
 		r.mapSourceError(ctx, err)
 
@@ -105,7 +110,7 @@ func (r *router) previewManifest(ctx *azugo.Context) {
 // @failure 503 {empty} "Document source not configured"
 // @resource Preview
 // @route /api/v1/previews/{documentId}/data-objects/{name} [get].
-func (r *router) previewInnerManifest(ctx *azugo.Context) {
+func (r *router) previewInnerManifest(ctx *azugo.Context, take clients.Take) {
 	id := ctx.Params.String("documentId")
 	name := pkweb.PathParam(ctx, "name")
 
@@ -116,7 +121,13 @@ func (r *router) previewInnerManifest(ctx *azugo.Context) {
 
 	// No metadata pre-check: an inner file has no metadata endpoint; the extraction
 	// returns just its bytes, which the size cap in writeManifest still guards.
-	content, err := docs.ExtractObject(ctx, id, name, obo)
+	content, err := docs.ExtractObject(ctx.Unpooled(), id, name, obo, r.Config().RenderConfig().InputMaxBytes, take)
+	if errors.Is(err, clients.ErrTooLarge) {
+		// Nothing of the file is kept, so its type is not told.
+		ctx.JSON(NotRenderable{DocumentID: id, Reason: "too_large"})
+
+		return
+	}
 	if err != nil {
 		r.mapSourceError(ctx, err)
 
@@ -200,7 +211,7 @@ func (r *router) writeManifest(ctx *azugo.Context, id string, content []byte, pa
 // @failure 502 string string "Source unavailable"
 // @resource Preview
 // @route /api/v1/previews/{documentId}/pages/{n} [get].
-func (r *router) previewPage(ctx *azugo.Context) {
+func (r *router) previewPage(ctx *azugo.Context, take clients.Take) {
 	id := ctx.Params.String("documentId")
 	n, err := ctx.Params.Int("n")
 	if err != nil {
@@ -209,7 +220,7 @@ func (r *router) previewPage(ctx *azugo.Context) {
 		return
 	}
 
-	content, sniff, ok := r.fetchRenderable(ctx, id)
+	content, sniff, ok := r.fetchRenderable(ctx, id, take)
 	if !ok {
 		return
 	}
@@ -233,7 +244,7 @@ func (r *router) previewPage(ctx *azugo.Context) {
 // @failure 502 string string "Source unavailable"
 // @resource Preview
 // @route /api/v1/previews/{documentId}/data-objects/{name}/pages/{n} [get].
-func (r *router) previewInnerPage(ctx *azugo.Context) {
+func (r *router) previewInnerPage(ctx *azugo.Context, take clients.Take) {
 	id := ctx.Params.String("documentId")
 	name := pkweb.PathParam(ctx, "name")
 	n, err := ctx.Params.Int("n")
@@ -243,7 +254,7 @@ func (r *router) previewInnerPage(ctx *azugo.Context) {
 		return
 	}
 
-	content, sniff, ok := r.fetchRenderableInner(ctx, id, name)
+	content, sniff, ok := r.fetchRenderableInner(ctx, id, name, take)
 	if !ok {
 		return
 	}
@@ -301,10 +312,10 @@ func (r *router) writePage(ctx *azugo.Context, content []byte, sniff string, n i
 // @failure 502 string string "Source unavailable"
 // @resource Preview
 // @route /api/v1/previews/{documentId}/text [get].
-func (r *router) previewText(ctx *azugo.Context) {
+func (r *router) previewText(ctx *azugo.Context, take clients.Take) {
 	id := ctx.Params.String("documentId")
 
-	content, sniff, ok := r.fetchRenderable(ctx, id)
+	content, sniff, ok := r.fetchRenderable(ctx, id, take)
 	if !ok {
 		return
 	}
@@ -327,11 +338,11 @@ func (r *router) previewText(ctx *azugo.Context) {
 // @failure 502 string string "Source unavailable"
 // @resource Preview
 // @route /api/v1/previews/{documentId}/data-objects/{name}/text [get].
-func (r *router) previewInnerText(ctx *azugo.Context) {
+func (r *router) previewInnerText(ctx *azugo.Context, take clients.Take) {
 	id := ctx.Params.String("documentId")
 	name := pkweb.PathParam(ctx, "name")
 
-	content, sniff, ok := r.fetchRenderableInner(ctx, id, name)
+	content, sniff, ok := r.fetchRenderableInner(ctx, id, name, take)
 	if !ok {
 		return
 	}
@@ -407,15 +418,15 @@ func (r *router) source(ctx *azugo.Context) (*clients.Documents, clients.OnBehal
 // fetchRenderable resolves the page/text prelude for a whole document: the bytes are
 // fetched on behalf of the user, then checked against the size cap and the format
 // allowlist. It writes the failure response and returns ok=false on any miss.
-func (r *router) fetchRenderable(ctx *azugo.Context, id string) ([]byte, string, bool) {
+func (r *router) fetchRenderable(ctx *azugo.Context, id string, take clients.Take) ([]byte, string, bool) {
 	docs, obo, ok := r.source(ctx)
 	if !ok {
 		return nil, "", false
 	}
 
-	content, err := docs.Content(ctx, id, obo)
+	content, err := docs.Content(ctx.Unpooled(), id, obo, r.Config().RenderConfig().InputMaxBytes, take)
 	if err != nil {
-		r.mapSourceError(ctx, err)
+		r.contentError(ctx, err)
 
 		return nil, "", false
 	}
@@ -426,20 +437,31 @@ func (r *router) fetchRenderable(ctx *azugo.Context, id string) ([]byte, string,
 // fetchRenderableInner is fetchRenderable for one inner file of a container: the
 // bytes come from the container's `/data-objects/{name}` extraction rather than a
 // whole-document content read.
-func (r *router) fetchRenderableInner(ctx *azugo.Context, containerID, name string) ([]byte, string, bool) {
+func (r *router) fetchRenderableInner(ctx *azugo.Context, containerID, name string, take clients.Take) ([]byte, string, bool) {
 	docs, obo, ok := r.source(ctx)
 	if !ok {
 		return nil, "", false
 	}
 
-	content, err := docs.ExtractObject(ctx, containerID, name, obo)
+	content, err := docs.ExtractObject(ctx.Unpooled(), containerID, name, obo, r.Config().RenderConfig().InputMaxBytes, take)
 	if err != nil {
-		r.mapSourceError(ctx, err)
+		r.contentError(ctx, err)
 
 		return nil, "", false
 	}
 
 	return r.checkRenderable(ctx, content)
+}
+
+// contentError writes the answer of a page or text route whose bytes were not
+// read.
+func (r *router) contentError(ctx *azugo.Context, err error) {
+	if errors.Is(err, clients.ErrTooLarge) {
+		r.unsupported(ctx, "too_large")
+
+		return
+	}
+	r.mapSourceError(ctx, err)
 }
 
 // checkRenderable applies the size cap and format allowlist to fetched bytes for the
@@ -509,6 +531,12 @@ func renderableReason(err error) (string, bool) {
 // failure maps to 502. A transport failure with no HTTP response at all becomes a
 // uniform upstream-unavailable.
 func (r *router) mapSourceError(ctx *azugo.Context, err error) {
+	// The document was not read: its bytes did not fit the budget in time.
+	if errors.Is(err, render.ErrBusy) {
+		r.busy(ctx, err)
+
+		return
+	}
 	var he *clients.HTTPError
 	if errors.As(err, &he) {
 		if he.StatusCode == fasthttp.StatusNotFound {
@@ -548,7 +576,8 @@ func (r *router) upstreamUnavailable(ctx *azugo.Context, err error) {
 		pkerrors.WithStatus(fasthttp.StatusBadGateway)))
 }
 
-// busy reports that every render slot stayed taken for the whole wait — a 503,
+// busy reports that a render slot, or room for the document's bytes, was not free
+// within the whole wait — a 503,
 // "try again": it says nothing about the document, unlike a typed not-renderable
 // result such as a render that ran past the timeout.
 func (r *router) busy(ctx *azugo.Context, err error) {

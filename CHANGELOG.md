@@ -3,6 +3,37 @@
 Notable changes to this service, newest first, per release. This file is written for whoever
 runs the service or integrates against it.
 
+## v0.4.1
+
+### Fixed
+
+- **A document over 16 MiB has a preview.** Its manifest, page and text routes answered `502`, though `INPUT_MAX_BYTES`
+  allows 64 MiB by default. The bytes are now read up to `INPUT_MAX_BYTES`; a longer document is `too_large`, and one
+  that ends before its declared length is `502`. The documents held at once are
+  bounded by `INPUT_HELD_MAX_BYTES` (new; twice `INPUT_MAX_BYTES` by default, and the service does not start with less
+  than `INPUT_MAX_BYTES`); a request whose document does not fit waits up to `RENDER_TIMEOUT` and is then `503`
+  `err:preview:busy`. Size the memory limit of the container for about twice that budget, and the rendering over it.
+- **A render under way at a stop is finished.** The renderer was closed before the server, so it failed at
+  every deployment.
+- **Telling an archive's type no longer lists an archive of any size.** A zip of very many tiny entries, up to
+  `INPUT_MAX_BYTES`, made the service build a list of all of them before answering. Above 10,000 entries (the bound the
+  workbook reading already has) the archive is not listed: it is `application/zip`, answered `unsupported_format`, or
+  `too_large` above the size cap. An Office document with more entries than that is no longer previewed. Nothing to do.
+- **A web page saved as one file (MHTML) is no longer shown as its source.** Whatever its name, it was taken for plain
+  text, and the preview showed its mail-style header and markup. It is now `multipart/related`, answered
+  `unsupported_format` by the manifest, page, text and by-value render routes. The same answer goes to an e-mail message
+  saved as a file when its content is HTML. Nothing to do.
+
+### Changed
+
+- **go-platform-kit v1.18.0.** In a logged address the values of `state`, `code`, `nonce`, `ticket`, tokens and other
+  sign-in parameters read `[REDACTED]`; their names stay.
+  A request's trace no longer carries the caller's address; the request log keeps it (`source.ip`).
+- **go-authbyte v0.55.0** (was v0.54.0) and **go-platform-kit v1.16.1** (was v1.16.0): the API takes only a token typed as
+  an access token (`at+jwt`; authbyte types its own so since v0.3.0) and refuses any other with `401`. While the
+  authorization server's keys cannot be fetched, a request is answered `503`, no longer `401`. A client error with no
+  title of its own carries its status's name instead of "Internal server error".
+
 ## v0.4.0
 
 ### Fixed

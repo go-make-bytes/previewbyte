@@ -52,15 +52,16 @@ func (c *Documents) Metadata(ctx context.Context, id string, obo OnBehalf) (*Met
 // Content fetches a document's plaintext content bytes on behalf of the user (the
 // source decrypts on read). The bytes are sensitive and must never be logged or
 // cached unencrypted. Owner-filtering holds end-to-end: a document the user does
-// not own returns not-found.
-func (c *Documents) Content(ctx context.Context, id string, obo OnBehalf) ([]byte, error) {
+// not own returns not-found. At most maxBytes are read; a longer document is
+// ErrTooLarge. take is asked for the bytes before they are read (see Take).
+func (c *Documents) Content(ctx context.Context, id string, obo OnBehalf, maxBytes int64, take Take) ([]byte, error) {
 	// conduit=render declares the platform purpose: the preview service fetches
 	// bytes to rasterize inert page images for in-app viewing — viewing stays
 	// available while the chain's signed result is download-frozen mid-workflow
 	// (an undeclared consumer fails closed under the freeze).
 	url := fmt.Sprintf("%s/api/v1/documents/%s/content?conduit=render", c.baseURL, id)
 
-	return doBytesOnBehalf(ctx, c.doer, "document", c.audience, scopeDocRead, http.MethodGet, url, obo)
+	return readBytesOnBehalf(ctx, c.doer, "document", c.audience, scopeDocRead, url, obo, maxBytes, take)
 }
 
 // ExtractObject fetches one named inner data object out of an ASiC-E container on
@@ -69,10 +70,11 @@ func (c *Documents) Content(ctx context.Context, id string, obo OnBehalf) ([]byt
 // extracting it here first (an inner file has no document id of its own). Like
 // Content it declares conduit=render, so inner-file viewing stays available while the
 // chain's signed result is download-frozen mid-workflow. Owner-filtering holds
-// end-to-end: a container the user does not own returns not-found.
-func (c *Documents) ExtractObject(ctx context.Context, containerID, name string, obo OnBehalf) ([]byte, error) {
+// end-to-end: a container the user does not own returns not-found. At most
+// maxBytes are read, and take is asked, as by Content.
+func (c *Documents) ExtractObject(ctx context.Context, containerID, name string, obo OnBehalf, maxBytes int64, take Take) ([]byte, error) {
 	reqURL := fmt.Sprintf("%s/api/v1/documents/%s/data-objects/%s?conduit=render",
 		c.baseURL, containerID, neturl.PathEscape(name))
 
-	return doBytesOnBehalf(ctx, c.doer, "document", c.audience, scopeDocRead, http.MethodGet, reqURL, obo)
+	return readBytesOnBehalf(ctx, c.doer, "document", c.audience, scopeDocRead, reqURL, obo, maxBytes, take)
 }

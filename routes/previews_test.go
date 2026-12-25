@@ -1,9 +1,12 @@
 package routes
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,9 +28,49 @@ type fakeDoer struct {
 	metaStatus    int
 	contentStatus int
 	metaBody      []byte // when set, the raw metadata-read body (e.g. an upstream problem+json)
+	declared      int    // when set, the length a streamed answer declares
+	undeclared    bool   // a streamed answer declares no length
+	streamed      *bytes.Reader
 }
 
-func (f *fakeDoer) DoServiceOnBehalf(_ context.Context, _, _, _, subjectToken, _, fullURL string, _ http.Header, _ []byte) (*authclient.BackgroundResponse, error) {
+// DoServiceOnBehalf holds at most as much of an answer as the real client's
+// buffered call does.
+func (f *fakeDoer) DoServiceOnBehalf(ctx context.Context, audience, scope, sub, subjectToken, method, fullURL string, hdr http.Header, body []byte) (*authclient.BackgroundResponse, error) {
+	resp, err := f.answer(ctx, audience, scope, sub, subjectToken, method, fullURL, hdr, body)
+	if err == nil && int64(len(resp.Body)) > authclient.BufferedBodyLimit {
+		return nil, &authclient.ResponseTooLargeError{Method: method, URL: fullURL, Limit: authclient.BufferedBodyLimit}
+	}
+
+	return resp, err
+}
+
+// DoServiceOnBehalfStream answers the same, with the body handed over unread.
+func (f *fakeDoer) DoServiceOnBehalfStream(ctx context.Context, audience, scope, sub, subjectToken, method, fullURL string, hdr http.Header, body []byte) (*authclient.StreamResponse, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		return nil, authclient.ErrNoDeadline
+	}
+	resp, err := f.answer(ctx, audience, scope, sub, subjectToken, method, fullURL, hdr, body)
+	if err != nil {
+		return nil, err
+	}
+	declared := len(resp.Body)
+	if f.declared != 0 {
+		declared = f.declared
+	}
+	f.streamed = bytes.NewReader(resp.Body)
+	header := http.Header{}
+	if !f.undeclared {
+		header.Set("Content-Length", strconv.Itoa(declared))
+	}
+
+	return &authclient.StreamResponse{
+		StatusCode: resp.StatusCode,
+		Header:     header,
+		Body:       io.NopCloser(f.streamed),
+	}, nil
+}
+
+func (f *fakeDoer) answer(_ context.Context, _, _, _, subjectToken, _, fullURL string, _ http.Header, _ []byte) (*authclient.BackgroundResponse, error) {
 	if subjectToken == "" {
 		// The real client fails closed before reaching here; guard anyway.
 		return &authclient.BackgroundResponse{StatusCode: http.StatusUnauthorized}, nil

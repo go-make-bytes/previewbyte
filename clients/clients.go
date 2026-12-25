@@ -17,9 +17,12 @@ import (
 )
 
 // Doer issues a background DPoP request on behalf of an end user via token
-// exchange. *authclient.Client satisfies it; tests inject a stub.
+// exchange. The Stream form hands the answer's body over unread, for the calls
+// that answer a document's bytes. *authclient.Client satisfies it; tests inject a
+// stub.
 type Doer interface {
 	DoServiceOnBehalf(ctx context.Context, audience, scope, subjectSub, subjectToken, method, fullURL string, reqHeader http.Header, body []byte) (*authclient.BackgroundResponse, error)
+	DoServiceOnBehalfStream(ctx context.Context, audience, scope, subjectSub, subjectToken, method, fullURL string, reqHeader http.Header, body []byte) (*authclient.StreamResponse, error)
 }
 
 // OnBehalf carries the end-user identity a source call acts for: the user's
@@ -60,18 +63,6 @@ func doJSONOnBehalf(ctx context.Context, d Doer, service, audience, scope, metho
 	}
 
 	return nil
-}
-
-// doBytesOnBehalf issues a request acting on behalf of the end user and returns
-// the raw response body (the document content). It fails closed when no subject
-// token is present.
-func doBytesOnBehalf(ctx context.Context, d Doer, service, audience, scope, method, url string, obo OnBehalf) ([]byte, error) {
-	resp, err := doOnBehalf(ctx, d, service, audience, scope, method, url, obo)
-	if err != nil {
-		return nil, err
-	}
-
-	return resp.Body, nil
 }
 
 // doOnBehalf is the shared on-behalf request: it fails closed without a subject

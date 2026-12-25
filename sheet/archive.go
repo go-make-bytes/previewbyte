@@ -85,8 +85,8 @@ func openArchive(data []byte, limit int64, deadline time.Time) (*archive, error)
 }
 
 // TooManyParts reports whether the bytes hold more archive entries than a workbook
-// may have. It counts the entry headers, so it is told before a list of them is
-// built.
+// or any other Office document may have. It counts the entry headers, so it is told
+// before a list of them is built.
 func TooManyParts(data []byte) bool {
 	return bytes.Count(data, []byte("PK\x01\x02")) > maxParts
 }
