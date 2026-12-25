@@ -11,6 +11,7 @@ import (
 	"azugo.io/azugo"
 	corehttp "azugo.io/core/http"
 	"go.uber.org/zap"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/gmb-lib/go-platform-kit/broker"
 	"github.com/gmb-lib/go-sec-events/secevents"
@@ -18,6 +19,9 @@ import (
 
 type router struct {
 	*previewbyte.App
+
+	// documents is the budget of document bytes held at once.
+	documents *semaphore.Weighted
 }
 
 // Scopes are modelled as group:level; the preview API requires preview:read.
@@ -28,7 +32,7 @@ const (
 
 // Init registers all routes.
 func Init(a *previewbyte.App) error {
-	r := &router{App: a}
+	r := &router{App: a, documents: semaphore.NewWeighted(a.Config().InputHeldMaxBytes)}
 
 	// Public liveness/readiness.
 	a.Get("/healthz", r.healthz)
@@ -39,16 +43,16 @@ func Init(a *previewbyte.App) error {
 	v1.Use(a.AuthMiddleware())
 	v1.Use(r.requireScope(scopeGroupPreview, scopeLevelRead))
 
-	v1.Get("/previews/{documentId}", r.previewManifest)
-	v1.Get("/previews/{documentId}/pages/{n}", r.previewPage)
-	v1.Get("/previews/{documentId}/text", r.previewText)
+	v1.Get("/previews/{documentId}", r.holdingDocument(r.previewManifest))
+	v1.Get("/previews/{documentId}/pages/{n}", r.holdingDocument(r.previewPage))
+	v1.Get("/previews/{documentId}/text", r.holdingDocument(r.previewText))
 
 	// Inner-file preview: a multi-file bundle absorbs its originals, so an inner
 	// file is previewed by (container id, inner name) — the bytes are extracted
 	// from the container, then rendered exactly like a whole document.
-	v1.Get("/previews/{documentId}/data-objects/{name}", r.previewInnerManifest)
-	v1.Get("/previews/{documentId}/data-objects/{name}/pages/{n}", r.previewInnerPage)
-	v1.Get("/previews/{documentId}/data-objects/{name}/text", r.previewInnerText)
+	v1.Get("/previews/{documentId}/data-objects/{name}", r.holdingDocument(r.previewInnerManifest))
+	v1.Get("/previews/{documentId}/data-objects/{name}/pages/{n}", r.holdingDocument(r.previewInnerPage))
+	v1.Get("/previews/{documentId}/data-objects/{name}/text", r.holdingDocument(r.previewInnerText))
 
 	// Render by value: the caller sends the file's bytes and gets the page pictures.
 	// It sits behind the same scope gate; it needs no subject token and reads no

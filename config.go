@@ -59,6 +59,11 @@ type Configuration struct {
 	InputMaxBytes     int64         `mapstructure:"input_max_bytes" validate:"required,gt=0"`
 	SupportedMime     string        `mapstructure:"supported_mime" validate:"required"`
 
+	// InputHeldMaxBytes is the budget of document bytes held in memory at once, over
+	// all requests that read from the source. It cannot be below InputMaxBytes, or a
+	// document of the full size could never be read.
+	InputHeldMaxBytes int64 `mapstructure:"input_held_max_bytes" validate:"required,gtefield=InputMaxBytes"`
+
 	// The bounds of reading a workbook as text: how much its archive may unpack to,
 	// and how many are read at once.
 	SheetMaxUnpackedBytes int64 `mapstructure:"sheet_max_unpacked_bytes" validate:"required,gt=0,lte=1073741824"`
@@ -132,6 +137,9 @@ func (c *Configuration) Bind(_ string, v *viper.Viper) {
 	_ = v.BindEnv("render_pool_size", "RENDER_POOL_SIZE")
 	_ = v.BindEnv("input_max_bytes", "INPUT_MAX_BYTES")
 	_ = v.BindEnv("supported_mime", "SUPPORTED_MIME")
+	// Two documents of the full size, unless set.
+	v.SetDefault("input_held_max_bytes", 2*v.GetInt64("input_max_bytes"))
+	_ = v.BindEnv("input_held_max_bytes", "INPUT_HELD_MAX_BYTES")
 
 	// Workbook reading.
 	v.SetDefault("sheet_max_unpacked_bytes", int64(128*1024*1024))

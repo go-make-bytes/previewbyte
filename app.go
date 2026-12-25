@@ -158,12 +158,13 @@ func (a *App) init(startRenderer bool) error {
 	return nil
 }
 
-// Stop releases the renderer pool, then stops the server.
+// Stop stops the server, waiting for the requests in flight, then releases the
+// renderer pool they render with.
 func (a *App) Stop() {
+	a.App.Stop()
 	if a.renderer != nil {
 		a.renderer.Close()
 	}
-	a.App.Stop()
 }
 
 // Config returns the loaded configuration.

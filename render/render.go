@@ -181,13 +181,18 @@ func sniffZip(b []byte) string {
 // Sniff detects the actual content type of the bytes (the declared MIME is never
 // trusted). It returns a bare media type without parameters. A ZIP container gets
 // one further look — at its directory listing only, never its decompressed
-// content — to tell an OOXML document apart from any other zip.
+// content — to tell an OOXML document apart from any other zip. A web page saved
+// as a single file is reported as multipart/related, never as plain text.
 func Sniff(b []byte) string {
 	ct := http.DetectContentType(b)
 	if i := strings.IndexByte(ct, ';'); i >= 0 {
 		ct = ct[:i]
 	}
 	ct = strings.ToLower(strings.TrimSpace(ct))
+
+	if ct == "text/plain" && isSavedWebPage(b) {
+		return mimeSavedWebPage
+	}
 
 	if ct == "application/zip" {
 		if specific := sniffZip(b); specific != "" {
