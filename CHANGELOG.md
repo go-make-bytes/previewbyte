@@ -26,8 +26,9 @@ runs the service or integrates against it.
 
 ### Changed
 
-- **go-platform-kit v1.17.0.** In a logged address the values of `state`, `code`, `nonce`, `ticket`, tokens and other
+- **go-platform-kit v1.18.0.** In a logged address the values of `state`, `code`, `nonce`, `ticket`, tokens and other
   sign-in parameters read `[REDACTED]`; their names stay.
+  A request's trace no longer carries the caller's address; the request log keeps it (`source.ip`).
 - **go-authbyte v0.55.0** (was v0.54.0) and **go-platform-kit v1.16.1** (was v1.16.0): the API takes only a token typed as
   an access token (`at+jwt`; authbyte types its own so since v0.3.0) and refuses any other with `401`. While the
   authorization server's keys cannot be fetched, a request is answered `503`, no longer `401`. A client error with no
