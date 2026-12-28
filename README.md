@@ -181,6 +181,8 @@ Because the durable authority is document-store, owner-filtering holds end-to-en
 
 ## Configuration
 
+`SECRET_FILE_WAIT` (default `30s`, `0` turns it off) is how long the start waits for a file named by a `<NAME>_FILE` variable that is missing or empty.
+
 Standard fleet env (`SERVER_URLS`, `SERVICE_NAME`, `ENVIRONMENT`, `LOG_*`, `METRICS_ENABLED`, `OTEL_*`) comes from the shared base configuration, plus:
 
 | Env var | Default | Meaning |
