@@ -3,6 +3,20 @@
 Notable changes to this service, newest first, per release. This file is written for whoever
 runs the service or integrates against it.
 
+## v0.4.3
+
+### Fixed
+
+- **One request that goes away no longer costs the others their sign-in.** When the request that
+  was fetching the authorization server's signing keys was cut off, the others could be answered `503` for up to 30
+  seconds. The fetch now goes on without it, for 10 seconds at most.
+
+### Changed
+
+- **The first answer to a token without a one-time value is no longer logged as a warning.** Those lines said
+  `request error` for the normal start of a call; they are now at debug. An alert that counts them has to go.
+- go-authbyte v0.58.0 (was v0.55.0), go-sec-events v1.6.0.
+
 ## v0.4.2
 
 ### Security
